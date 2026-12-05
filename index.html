@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux System Call Visualizer</title>
+<style>
+:root{--bg:#120b2b;--side:#180f38;--card:#1d1342;--line:#3b2d7a;--ink:#f1edff;--mute:#a79fd0;--pur:#9b6bff;--blue:#4aa8ff;--grn:#35d487;--pink:#d58bff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+@media(max-width:900px){body{grid-template-columns:1fr}}
+aside{background:var(--side);border-right:1px solid var(--line);padding:22px 14px}
+aside h1{font-size:19px;line-height:1.25;text-align:center;margin:0 0 4px}
+aside p{text-align:center;color:var(--mute);font-size:12px;margin:0 0 20px}
+.mod{display:block;width:100%;text-align:left;margin-bottom:8px;padding:10px 12px;border:1px solid transparent;border-radius:8px;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.mod small{display:block;color:var(--mute);font-size:12px}
+.mod:hover,.mod:focus-visible{border-color:var(--pur);outline:none}
+.mod.on{background:linear-gradient(90deg,#7b4dea,#9b6bff)}.mod.on small{color:#eadfff}
+main{padding:18px 22px;display:grid;gap:16px;grid-template-columns:1fr 300px;align-content:start}
+@media(max-width:1100px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h3{margin:0 0 10px;font-size:16px;color:var(--pink)}
+.full{grid-column:1/-1}
+#head{display:flex;justify-content:space-between;gap:12px;align-items:center}
+#head h2{margin:0;font-size:24px}#head p{margin:2px 0 0;color:var(--mute)}
+#codebtn{border:1px solid var(--pur);background:none;color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer;font:inherit}
+#code{display:none;margin:12px 0 0;padding:10px 12px;background:#0d0724;border-radius:8px;font:13px/1.5 Consolas,monospace;color:#cfc4ff;white-space:pre-wrap}
+#steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.st{flex:1;min-width:110px;text-align:center;font-size:12px;color:var(--mute);position:relative;padding-top:30px}
+.st:before{content:attr(data-n);position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:26px;border-radius:50%;background:var(--line);color:var(--ink);font-weight:700;line-height:26px}
+.st.on{color:var(--ink)}.st.on:before{background:var(--pur);box-shadow:0 0 12px var(--pur)}
+.st.done:before{background:var(--grn);color:#08301c}
+#stage{position:relative;display:grid;grid-template-columns:1fr 90px 1fr;gap:6px;align-items:stretch}
+.space{border:2px solid var(--line);border-radius:12px;padding:12px;min-height:170px;transition:border-color .3s,box-shadow .3s}
+.space.hit{border-color:var(--pur);box-shadow:0 0 18px #7b4dea88}
+.tag{display:inline-block;padding:2px 14px;border-radius:12px;font-weight:600;font-size:13px;margin-bottom:8px}
+#ut{background:#5b3bd6}#kt{background:#1d5fa8}
+.big{font:600 15px/1.45 Consolas,monospace;word-break:break-word}
+.sub{color:var(--mute);font-size:13px;margin-top:6px}
+.chips span{display:inline-block;margin:6px 6px 0 0;padding:1px 8px;border:1px solid var(--blue);border-radius:10px;font-size:12px;color:var(--blue)}
+#mid{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--mute);text-align:center}
+#pk{padding:5px 8px;border-radius:8px;background:#2a1b66;border:2px solid var(--pur);color:var(--ink);font:600 12px Consolas,monospace;max-width:90px;word-break:break-all;transition:transform .5s}
+#pk.go{transform:translateX(18px)}#pk.back{transform:translateX(-18px);border-color:var(--grn)}
+#tree ul{list-style:none;margin:0;padding-left:20px;border-left:1px solid var(--line)}
+#tree>div>ul{padding:0;border:0}
+#tree li{margin:6px 0}
+#tree li>span{display:inline-block;padding:3px 12px;border:1px solid var(--pur);border-radius:8px;font-size:13px;background:#241757}
+#tree li.cur>span{background:var(--pur);box-shadow:0 0 10px var(--pur)}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:5px 0;border-bottom:1px solid var(--line)}td+td{text-align:right;font-family:Consolas,monospace;word-break:break-all}
+#log{max-height:260px;overflow:auto;font-size:14px}
+#log div{display:grid;grid-template-columns:70px 1fr 66px;gap:8px;padding:5px 0;border-bottom:1px solid #2a1e5c}
+#log time{color:var(--mute);font-family:Consolas,monospace}
+.b{text-align:center;border-radius:10px;font-size:12px;padding:1px 0;height:22px}
+.b.User{background:#43309a}.b.Kernel{background:#1d5fa8}.b.Child{background:#14603d}.b.Parent{background:#6a2f8f}
+ol{margin:0;padding-left:20px}li::marker{color:var(--mute)}
+#take{margin-top:12px;padding:10px 12px;border:1px solid var(--pur);border-radius:10px;background:#241757}
+#take b{color:var(--grn)}
+#status{margin:0 0 12px;color:var(--mute)}
+.note{color:var(--mute);font-size:12px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Linux System Call Visualizer</h1><p>Explore, understand, learn</p>
+  <button class="mod" data-d="process">Process control<small>getpid, fork, exec, waitpid</small></button>
+  <button class="mod" data-d="file">File operations<small>open, write, lseek, read, close</small></button>
+  <button class="mod" data-d="sync">Synchronization<small>pipe, semaphore, wait</small></button>
+  <button class="mod" data-d="signal">Signal handling<small>sigaction, alarm, kill</small></button>
+  <p class="note" style="margin-top:24px;text-align:left">PIDs, arguments, return values and order come live from a C program. Kernel steps explain what Linux does inside; they are not live kernel memory.</p>
+</aside>
+<main>
+  <section class="card full" id="head">
+    <div><h2 id="title">Pick a demo</h2><p id="desc">Choose a module on the left to run real system calls.</p><pre id="code"></pre></div>
+    <button id="codebtn">View code</button>
+  </section>
+  <section class="card">
+    <h3>Live execution flow</h3>
+    <p id="status" aria-live="polite">Waiting for a demo.</p>
+    <div id="steps"></div>
+    <div id="stage">
+      <div class="space" id="us"><span class="tag" id="ut">User space</span><div class="big" id="uc">-</div><div class="sub" id="up"></div></div>
+      <div id="mid"><div id="pk">-</div><div style="margin-top:8px">system call<br>(trap to kernel)</div></div>
+      <div class="space" id="ks"><span class="tag" id="kt">Kernel space</span><div class="big" id="kc">-</div><div class="chips" id="kch"></div></div>
+    </div>
+  </section>
+  <div style="display:grid;gap:16px;align-content:start">
+    <section class="card" id="tree"><h3>Process tree</h3><div id="tb"></div></section>
+    <section class="card"><h3>Process details</h3><table id="det"></table></section>
+  </div>
+  <section class="card"><h3>Event log</h3><div id="log"></div></section>
+  <section class="card"><h3 id="hw">How it works</h3><ol id="how"><li>Run a demo to see each step.</li></ol><div id="take"><b>Key takeaway:</b> <span id="tk">-</span></div></section>
+</main>
+<script>
+// [description, kernel steps, takeaway, C code]. Kernel steps are conceptual explanations.
+const L = {
+getpid:["Returns the ID of the calling process.",["Kernel reads the 'current' pointer to this task_struct","Reads the tgid field, which is the PID","Puts the value in the return register"],"Some syscalls are tiny: no I/O, just a read of kernel data.","pid_t p = getpid();","task_struct"],
+fork:["Creates a child process by duplicating the caller.",["Allocate a new task_struct and kernel stack","Assign a new unique PID","Copy credentials, open-file table and signal handlers","Copy page tables as copy-on-write: no memory is copied yet","Put the child on the run queue; child's return value is set to 0"],"fork returns twice: the child's PID in the parent, 0 in the child.","pid_t c = fork();\nif (c == 0) { /* child */ } else { /* parent */ }","task_struct|mm_struct|page tables"],
+execlp:["Replaces the current program with a new one.",["Search PATH and open the executable file","Check permissions and read the ELF header","Discard the old address space (code, heap, stack)","Map the new program's segments and build a fresh stack with argv","Jump to the new entry point; the PID stays the same"],"exec never returns on success: same process, new program.","execlp(\"echo\", \"echo\", \"Hello\", NULL);","ELF|mm_struct|argv"],
+waitpid:["Blocks until a child exits and collects its exit status.",["Look for a matching child in the caller's children list","If the child is still running, put the caller to sleep","Child exits and becomes a zombie; parent is woken","Copy the exit status to user space","Free the zombie's task_struct (reaping)"],"Without wait, finished children stay as zombies.","waitpid(c, &status, 0);","zombie|children list"],
+open:["Opens or creates a file and returns a file descriptor.",["Walk the path one component at a time (dentry cache lookup)","Find or create the inode on the filesystem","Check permissions and flags (O_CREAT, O_RDWR)","Allocate a struct file with offset 0","Install it in the process fd table at the lowest free number"],"A file descriptor is just an index into a per-process table.","int fd = open(path, O_CREAT|O_RDWR, 0644);","dentry|inode|struct file|fd table"],
+write:["Writes bytes to an open file.",["Look up fd in the fd table to get the struct file","Check the file was opened for writing","Copy bytes from the user buffer into the page cache","Mark pages dirty; disk write happens later","Advance the file offset and return bytes written"],"write usually lands in memory first; the kernel flushes to disk later.","write(fd, \"Hello Kernel\", 12);","fd table|page cache"],
+lseek:["Moves the file offset.",["Look up fd to get the struct file","Compute the new offset (SEEK_SET, SEEK_CUR, SEEK_END)","Store it in the file object; no data is touched"],"The offset lives in the open file, not in the inode.","lseek(fd, 6, SEEK_SET);","struct file|offset"],
+read:["Reads bytes from the current offset.",["Look up fd to get the struct file","Find the data in the page cache; on a miss, read from disk","Copy bytes to the user buffer","Advance the offset by the bytes read"],"read returns how many bytes it got, which can be fewer than asked.","n = read(fd, buf, 6);","page cache|offset"],
+fstat:["Fetches a file's metadata.",["Look up fd to get the inode","Copy size, mode, owner, timestamps and inode number into struct stat"],"Metadata lives in the inode, separate from the file name.","fstat(fd, &st);","inode"],
+close:["Releases a file descriptor.",["Remove the entry from the fd table","Drop the reference on the struct file","If it was the last reference, release the file object and flush state"],"Close frees the fd number so the next open can reuse it.","close(fd);","fd table|struct file"],
+unlink:["Deletes a file name.",["Find the directory entry for the name","Remove it from the directory","Decrease the inode link count; free the inode when it reaches 0 and nobody has it open"],"unlink removes the name; data is freed once nothing refers to it.","unlink(path);","dentry|inode"],
+pipe:["Creates a one-way channel between processes.",["Allocate a kernel pipe buffer","Create two struct file objects: read end and write end","Install both in the fd table and return the two numbers"],"A pipe is a kernel buffer with a read fd and a write fd.","int p[2]; pipe(p);","pipe buffer|fd table"],
+sem_init:["Creates a semaphore in shared memory.",["Semaphore struct lives in a MAP_SHARED page both processes see","Counter is set to the initial value (0)","Blocking later uses futex, so no syscall is needed when it is free"],"Semaphores are mostly user-space counters; the kernel is only used to sleep and wake.","sem_init(s, 1, 0);","shared page|futex"],
+sem_wait:["Decrements the semaphore, or sleeps if it is 0.",["Try to decrement the counter atomically","Counter is 0, so call futex(FUTEX_WAIT)","Kernel puts this process to sleep and the scheduler runs another","When woken, retry the decrement and return"],"Waiting means the process is off the CPU until someone posts.","sem_wait(s);","futex|wait queue"],
+sem_post:["Increments the semaphore and wakes a waiter.",["Atomically increment the counter","Call futex(FUTEX_WAKE) because someone is waiting","Kernel moves the sleeping process back to the run queue"],"post is what turns a sleeping process back into a runnable one.","sem_post(s);","futex|run queue"],
+sigaction:["Registers a handler for a signal.",["Copy the sigaction struct from user space","Store the handler address in the process's signal table","Save the mask of signals blocked during the handler"],"Handlers are just function addresses stored in the kernel.","sigaction(SIGUSR1, &sa, NULL);","signal table"],
+alarm:["Schedules SIGALRM after N seconds.",["Arm a kernel timer for this process","When it expires the kernel marks SIGALRM pending"],"The kernel, not your code, counts the seconds.","alarm(2);","timer"],
+pause:["Sleeps until any signal arrives.",["Set the process state to interruptible sleep","Scheduler switches to another task","A signal wakes the process and pause returns -1 (EINTR)"],"pause lets a process wait without using CPU.","pause();","scheduler"],
+kill:["Sends a signal to a process.",["Find the target task_struct from its PID","Check the sender is allowed to signal it","Set the signal bit in the target's pending set","Wake the target if it is sleeping"],"kill does not always kill; it just queues a signal.","kill(child, SIGUSR1);","pending signals"],
+handler:["The signal handler runs in the target process.",["On return to user mode the kernel sees a pending signal","It builds a signal frame on the user stack","It jumps to the handler address","When the handler returns, sigreturn restores the old context"],"Signals interrupt normal flow, then execution resumes where it stopped.","void handler(int sig) { ... }","signal frame|sigreturn"]
+};
+const MOD={process:["Process control","Create, replace and wait for processes."],file:["File operations","Open, write, read and delete a file."],sync:["Synchronization","Coordinate two processes with a pipe and a semaphore."],signal:["Signal handling","Send, catch and time signals."]};
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let q=[],busy=false,es=null,procs={},fds={},root=null,sess=0;
+$("codebtn").onclick=()=>{const c=$("code");c.style.display=c.style.display==="block"?"none":"block"};
+document.querySelectorAll(".mod").forEach(b=>b.onclick=()=>start(b));
+
+function start(b){
+  if(es)es.close(); sess++; q=[]; procs={}; root=null; fds={0:"stdin",1:"stdout",2:"stderr"};
+  document.querySelectorAll(".mod").forEach(x=>x.classList.toggle("on",x===b));
+  const m=MOD[b.dataset.d]; $("title").textContent=m[0]; $("desc").textContent=m[1];
+  $("log").innerHTML=""; $("steps").innerHTML=""; $("uc").textContent="-"; $("up").textContent=""; $("kc").textContent="-"; $("kch").innerHTML="";
+  $("status").textContent="Running..."; tree(null); details(null);
+  es=new EventSource("/run/"+b.dataset.d);
+  es.onmessage=e=>{q.push(JSON.parse(e.data));pump()};
+  es.addEventListener("done",()=>{es.close();q.push({done:1});pump()});
+  es.onerror=()=>{if(es.readyState===2)$("status").textContent="Connection lost. Is server.py running?"};
+}
+async function pump(){if(busy)return;busy=true;const my=sess;while(q.length&&my===sess)await show(q.shift());busy=false}
+
+function key(e){return e.call.startsWith("handler")?"handler":e.call}
+async function show(e){
+  if(e.done){$("status").textContent="Finished. Pick a module to run again.";return}
+  if(e.call==="stdout"){log("Program output: "+e.text,"Child");return}
+  if(root===null)root=e.pid;
+  procs[e.pid]=e.ppid; tree(e.pid);
+  const k=key(e), l=L[k]; if(!l)return;
+  const who=e.pid===root?"Parent":"Child", call=e.call+"("+e.args+")";
+  let ks=l[1], title=e.call+"()";
+  if(k==="fork"&&e.ret==="0")ks=["Child resumes here, right after the fork call","fork returns 0 in the child; it has its own PID","Memory pages are shared copy-on-write with the parent"];
+  if(k==="fork"&&e.ret!=="0")ks=l[1];
+  $("title").textContent=title+" - "+l[0]; $("desc").textContent=e.purpose;
+  $("code").textContent=l[3]+"\n\n// as run: "+call+" -> "+e.ret;
+  $("hw").textContent="How "+title+" works"; $("how").innerHTML=ks.map(s=>"<li>"+esc(s)+"</li>").join(""); $("tk").textContent=l[2];
+  const labels=["User space:\n"+e.call+"()","Trap:\nsyscall instruction",...ks.map(s=>"Kernel:\n"+s.split(/[,;:(]/)[0].slice(0,26)),"Return to\nuser space"];
+  $("steps").innerHTML=labels.map((t,i)=>`<div class="st" data-n="${i+1}">${esc(t).replace("\n","<br>")}</div>`).join("");
+  const S=[...$("steps").children], act=i=>S.forEach((s,j)=>{s.className="st"+(j<i?" done":j===i?" on":"")});
+  det(e); $("up").textContent="PID "+e.pid+" - PPID "+e.ppid+" ("+who+")"; $("kc").textContent="Waiting for a call"; $("kch").innerHTML="";
+  const pk=$("pk"); pk.className=""; pk.textContent=e.call;
+  act(0); $("uc").textContent=call; log(who+" (PID "+e.pid+") calls "+e.call+"()","User"); await sleep(900);
+  act(1); pk.className="go"; $("ks").classList.add("hit"); $("kc").textContent="Mode switch: CPU enters kernel mode, jumps to the syscall handler"; log("Trap into kernel: syscall instruction","Kernel"); await sleep(1000);
+  $("kch").innerHTML=(l[4]||"").split("|").map(c=>"<span>"+esc(c)+"</span>").join("");
+  for(let i=0;i<ks.length;i++){act(i+2);$("kc").textContent=ks[i];log(ks[i],"Kernel");await sleep(1100)}
+  act(ks.length+2); pk.className="back"; pk.textContent=e.ret; $("ks").classList.remove("hit"); $("kc").textContent="Returned "+e.ret+" to user space";
+  log("Returns "+e.ret+" to PID "+e.pid,who); upd(e); await sleep(1100);
+  S.forEach(s=>s.className="st done");
+}
+function upd(e){
+  if(e.call==="open"&&/^\d+$/.test(e.ret))fds[e.ret]="/tmp/syscall_demo.txt";
+  if(e.call==="close"){const m=e.args.match(/fd=(\d+)/);if(m)delete fds[m[1]]}
+  if(e.call==="pipe"){const m=e.args.match(/(\d+),(\d+)/);fds[m[1]]="pipe (read)";fds[m[2]]="pipe (write)"}
+  det(e);
+}
+function det(e){
+  const f=Object.keys(fds).filter(n=>n>2).map(n=>n+" "+fds[n]).join(", ")||"none";
+  $("det").innerHTML=[["PID",e.pid],["Parent PID (PPID)",e.ppid],["Last call",e.call+"()"],["Return value",e.ret],["Open fds (3+)",f]].map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join("");
+}
+function log(t,b){const d=document.createElement("div"),n=new Date().toTimeString().slice(0,8);d.innerHTML=`<time>${n}</time><span>${esc(t)}</span><span class="b ${b}">${b}</span>`;$("log").appendChild(d);$("log").scrollTop=1e9}
+function details(e){$("det").innerHTML=""}
+function tree(cur){
+  const P=Object.keys(procs).map(Number),R=P.filter(p=>!(procs[p] in procs));
+  const nd=p=>`<li class="${p===cur?"cur":""}"><span>${p===root?"Parent":"Child"} (PID ${p})</span>${P.some(c=>procs[c]===p)?"<ul>"+P.filter(c=>procs[c]===p).map(nd).join("")+"</ul>":""}</li>`;
+  $("tb").innerHTML=P.length?"<ul>"+R.map(nd).join("")+"</ul>":"<span class='sub'>No process yet.</span>";
+}
+</script>
+</body>
+</html>
